@@ -43,7 +43,7 @@
       <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-6 pb-4 border-b border-slate-800">
         <div>
           <h2 class="text-xl font-bold text-amber-400"><i class="fa-solid fa-sliders mr-2"></i>Yönetim Paneli</h2>
-          <p class="text-xs text-slate-400 mt-0.5">Çekilişleri yönetin ve katılımcılar arasından kazananı belirleyin.</p>
+          <p class="text-xs text-slate-400 mt-0.5">Çekilişleri yönetin, dekontları onaylayın ve kazananı belirleyin.</p>
         </div>
         <div class="flex items-center gap-3">
           <a href="index.html" class="text-xs px-3 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200"><i class="fa-solid fa-globe mr-1"></i>Siteyi Gör</a>
@@ -57,6 +57,9 @@
         <form id="createRaffleForm" onsubmit="createRaffle(event)" class="grid grid-cols-1 md:grid-cols-2 gap-4">
           <input type="text" id="raffleTitle" required placeholder="Çekiliş Adı / Ödül (Örn: 1 Karton Sigara)" class="px-4 py-2.5 rounded-xl bg-slate-950 border border-slate-700 focus:border-amber-500 focus:outline-none text-sm" />
           <input type="datetime-local" id="raffleEndTime" required class="px-4 py-2.5 rounded-xl bg-slate-950 border border-slate-700 focus:border-amber-500 focus:outline-none text-sm text-slate-200" />
+          <input type="number" id="raffleFee" min="0" step="1" placeholder="Katılım Ücreti (TL) — Ücretsiz için 0 yaz" class="px-4 py-2.5 rounded-xl bg-slate-950 border border-slate-700 focus:border-amber-500 focus:outline-none text-sm" />
+          <input type="text" id="raffleReceiver" placeholder="Alıcı Adı Soyadı (IBAN sahibi)" class="px-4 py-2.5 rounded-xl bg-slate-950 border border-slate-700 focus:border-amber-500 focus:outline-none text-sm" />
+          <input type="text" id="raffleIban" placeholder="TR00 0000 0000 0000 0000 0000 00" class="md:col-span-2 px-4 py-2.5 rounded-xl bg-slate-950 border border-slate-700 focus:border-amber-500 focus:outline-none text-sm font-mono" />
           <input type="text" id="raffleDesc" placeholder="Kısa açıklama veya şartlar (isteğe bağlı)" class="md:col-span-2 px-4 py-2.5 rounded-xl bg-slate-950 border border-slate-700 focus:border-amber-500 focus:outline-none text-sm" />
           <button type="submit" class="md:col-span-2 py-2.5 rounded-xl gold-gradient text-slate-950 font-bold text-sm hover:opacity-95 transition">
             Çekilişi Yayınla
@@ -70,14 +73,25 @@
     </div>
   </div>
 
-  <!-- Katılımcı Listesi & Manuel Kazanan Seçme Modalı -->
+  <!-- Katılımcı Listesi & Onay / Kazanan Seçme Modalı -->
   <div id="participantsModal" class="fixed inset-0 bg-black/80 backdrop-blur-sm z-[60] hidden items-center justify-center p-4">
-    <div class="glass rounded-2xl max-w-xl w-full p-6 border border-slate-700 shadow-2xl max-h-[85vh] flex flex-col">
+    <div class="glass rounded-2xl max-w-2xl w-full p-6 border border-slate-700 shadow-2xl max-h-[85vh] flex flex-col">
       <div class="flex items-center justify-between mb-4">
         <h3 class="text-lg font-bold text-amber-400" id="participantsModalTitle">Katılımcılar</h3>
         <button onclick="closeModal('participantsModal')" class="text-slate-400 hover:text-white"><i class="fa-solid fa-xmark text-xl"></i></button>
       </div>
-      <div id="participantsListContent" class="overflow-y-auto space-y-2 pr-1 text-sm"></div>
+      <div id="participantsListContent" class="overflow-y-auto space-y-2.5 pr-1 text-sm"></div>
+    </div>
+  </div>
+
+  <!-- Dekont Görüntüleme Modalı -->
+  <div id="receiptModal" class="fixed inset-0 bg-black/90 backdrop-blur-md z-[65] hidden items-center justify-center p-4">
+    <div class="glass rounded-2xl max-w-2xl w-full p-5 border border-slate-700 shadow-2xl max-h-[90vh] flex flex-col">
+      <div class="flex items-center justify-between mb-3">
+        <h3 class="text-base font-bold text-amber-400" id="receiptModalTitle">Dekont</h3>
+        <button onclick="closeModal('receiptModal')" class="text-slate-400 hover:text-white"><i class="fa-solid fa-xmark text-xl"></i></button>
+      </div>
+      <div id="receiptPreviewContent" class="overflow-y-auto flex-1 flex items-center justify-center bg-slate-950 rounded-xl p-2 min-h-[250px]"></div>
     </div>
   </div>
 
@@ -115,11 +129,12 @@
     firebase.initializeApp(firebaseConfig);
     const db = firebase.database();
 
-    // Şifre düz metin değil, SHA-256 hash olarak saklanır.
+    // Kendi şifrenin SHA-256 hash değerini buraya yapıştır
     const ADMIN_PASSWORD_HASH = "12565f3c64fc2741a1cadcebdaa348f660eb0a8de519b8dbc9decb5781c93ca5";
 
     let isAdmin = sessionStorage.getItem("kyk_admin_hash") === ADMIN_PASSWORD_HASH;
     let allRaffles = {};
+    let currentOpenRaffleId = null;
 
     async function sha256(text) {
       const encoder = new TextEncoder();
@@ -140,7 +155,11 @@
     }
 
     function openModal(id) { document.getElementById(id).classList.remove("hidden"); document.getElementById(id).classList.add("flex"); }
-    function closeModal(id) { document.getElementById(id).classList.add("hidden"); document.getElementById(id).classList.remove("flex"); }
+    function closeModal(id) {
+      document.getElementById(id).classList.add("hidden");
+      document.getElementById(id).classList.remove("flex");
+      if (id === "participantsModal") currentOpenRaffleId = null;
+    }
 
     function updateView() {
       if (isAdmin) {
@@ -176,7 +195,12 @@
 
     db.ref("raffles").on("value", (snapshot) => {
       allRaffles = snapshot.val() || {};
-      if (isAdmin) renderAdminList();
+      if (isAdmin) {
+        renderAdminList();
+        if (currentOpenRaffleId && allRaffles[currentOpenRaffleId]) {
+          viewParticipants(currentOpenRaffleId);
+        }
+      }
     });
 
     async function createRaffle(e) {
@@ -184,11 +208,17 @@
       const title = document.getElementById("raffleTitle").value.trim();
       const desc = document.getElementById("raffleDesc").value.trim();
       const endTime = document.getElementById("raffleEndTime").value;
+      const fee = Number(document.getElementById("raffleFee").value || 0);
+      const receiver = document.getElementById("raffleReceiver").value.trim();
+      const iban = document.getElementById("raffleIban").value.trim();
 
       await db.ref("raffles").push({
         title,
         desc,
         endTime,
+        fee,
+        receiver,
+        iban,
         status: "active",
         createdAt: Date.now()
       });
@@ -207,20 +237,26 @@
       }
 
       entries.forEach(([id, r]) => {
-        const count = r.participants ? Object.keys(r.participants).length : 0;
+        const list = r.participants ? Object.values(r.participants) : [];
+        const count = list.length;
+        const pendingCount = list.filter(p => p.status === "pending").length;
         const isDone = r.status === "completed";
+        const feeText = Number(r.fee || 0) > 0 ? `${r.fee} TL` : "Ücretsiz";
+
         container.innerHTML += `
           <div class="bg-slate-900 rounded-xl p-4 border border-slate-800 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
             <div>
-              <div class="flex items-center gap-2">
+              <div class="flex flex-wrap items-center gap-2">
                 <span class="font-bold text-white">${escapeHtml(r.title)}</span>
                 <span class="text-[11px] px-2 py-0.5 rounded-full ${isDone ? "bg-emerald-500/20 text-emerald-400" : "bg-amber-500/20 text-amber-400"}">${isDone ? "Tamamlandı" : "Aktif"}</span>
+                <span class="text-[11px] px-2 py-0.5 rounded-full bg-slate-800 text-slate-300">${feeText}</span>
+                ${pendingCount > 0 ? `<span class="text-[11px] px-2 py-0.5 rounded-full bg-red-500/20 text-red-400 font-bold">${pendingCount} onay bekliyor</span>` : ""}
               </div>
-              <p class="text-xs text-slate-400 mt-1">Katılımcı: <strong class="text-white">${count}</strong> ${isDone && r.winner ? `• Kazanan: <strong class="text-emerald-400">${escapeHtml(r.winner.name)} (${escapeHtml(r.winner.phone)})</strong>` : ""}</p>
+              <p class="text-xs text-slate-400 mt-1">Toplam Katılımcı: <strong class="text-white">${count}</strong> ${isDone && r.winner ? `• Kazanan: <strong class="text-emerald-400">${escapeHtml(r.winner.name)} (${escapeHtml(r.winner.phone)})</strong>` : ""}</p>
             </div>
             <div class="flex flex-wrap gap-2">
               <button onclick="viewParticipants('${id}')" class="px-3 py-1.5 rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-xs">
-                <i class="fa-solid fa-users mr-1"></i>${isDone ? "Katılımcılar" : "Katılımcılar & Kazanan Seç"}
+                <i class="fa-solid fa-users mr-1"></i>${isDone ? "Katılımcılar" : "Onayla & Kazanan Seç"}
               </button>
               <button onclick="deleteRaffle('${id}')" class="px-3 py-1.5 rounded-lg bg-red-500/20 hover:bg-red-500/30 text-red-400 text-xs">
                 <i class="fa-solid fa-trash"></i>
@@ -232,6 +268,7 @@
     }
 
     function viewParticipants(id) {
+      currentOpenRaffleId = id;
       const r = allRaffles[id];
       const isDone = r.status === "completed";
       document.getElementById("participantsModalTitle").textContent = `${r.title} - Katılımcılar`;
@@ -241,21 +278,52 @@
       if (list.length === 0) {
         content.innerHTML = `<p class="text-slate-500 text-center py-6">Henüz katılımcı yok.</p>`;
       } else {
-        content.innerHTML = list.map(([pId, p], i) => `
-          <div class="flex items-center justify-between gap-3 bg-slate-900 px-3 py-2.5 rounded-lg border border-slate-800">
+        content.innerHTML = list.map(([pId, p], i) => {
+          const isApproved = p.status === "approved";
+          const hasReceipt = Boolean(p.receiptData);
+          return `
+          <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-slate-900 px-3 py-3 rounded-lg border ${isApproved ? "border-emerald-500/30" : "border-amber-500/30"}">
             <div class="min-w-0">
-              <span class="font-medium text-white"><strong class="text-amber-400 mr-2">#${i+1}</strong>${escapeHtml(p.name)}</span>
+              <div class="flex items-center gap-2">
+                <span class="font-medium text-white"><strong class="text-amber-400 mr-1.5">#${i+1}</strong>${escapeHtml(p.name)}</span>
+                <span class="text-[10px] font-bold px-2 py-0.5 rounded-full ${isApproved ? "bg-emerald-500/20 text-emerald-400" : "bg-amber-500/20 text-amber-400"}">
+                  ${isApproved ? "Onaylandı" : "Onay Bekliyor"}
+                </span>
+              </div>
               <span class="block font-mono text-xs text-slate-400 mt-0.5">${escapeHtml(p.phone)}</span>
             </div>
-            ${
-              !isDone
-                ? `<button onclick="selectWinner('${id}', '${escapeJs(p.name)}', '${escapeJs(p.phone)}')" class="shrink-0 px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs transition"><i class="fa-solid fa-crown mr-1"></i>Kazanan Seç</button>`
-                : (r.winner && r.winner.phone === p.phone ? `<span class="text-xs font-bold text-emerald-400 shrink-0"><i class="fa-solid fa-crown mr-1"></i>Kazanan</span>` : "")
-            }
+            <div class="flex flex-wrap items-center gap-1.5 shrink-0">
+              ${hasReceipt ? `<button onclick="viewReceipt('${id}', '${pId}')" class="px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs text-amber-300"><i class="fa-solid fa-file-invoice mr-1"></i>Dekont</button>` : ""}
+              ${!isApproved && !isDone ? `<button onclick="approveParticipant('${id}', '${pId}')" class="px-2.5 py-1.5 rounded-lg bg-sky-600 hover:bg-sky-500 text-white font-bold text-xs"><i class="fa-solid fa-check mr-1"></i>Onayla</button>` : ""}
+              ${isApproved && !isDone ? `<button onclick="selectWinner('${id}', '${escapeJs(p.name)}', '${escapeJs(p.phone)}')" class="px-2.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs"><i class="fa-solid fa-crown mr-1"></i>Kazanan Seç</button>` : ""}
+              ${isDone && r.winner && r.winner.phone === p.phone ? `<span class="text-xs font-bold text-emerald-400 px-2"><i class="fa-solid fa-crown mr-1"></i>Kazanan</span>` : ""}
+            </div>
           </div>
-        `).join("");
+          `;
+        }).join("");
       }
       openModal("participantsModal");
+    }
+
+    function viewReceipt(raffleId, participantId) {
+      const p = allRaffles[raffleId]?.participants?.[participantId];
+      if (!p || !p.receiptData) return;
+      document.getElementById("receiptModalTitle").textContent = `${p.name} - Dekont`;
+      const container = document.getElementById("receiptPreviewContent");
+      if (p.receiptType === "pdf") {
+        container.innerHTML = `<iframe src="${p.receiptData}" class="w-full h-[65vh] rounded-lg bg-white"></iframe>`;
+      } else {
+        container.innerHTML = `<img src="${p.receiptData}" alt="Dekont" class="max-h-[70vh] rounded-lg object-contain" />`;
+      }
+      openModal("receiptModal");
+    }
+
+    async function approveParticipant(raffleId, participantId) {
+      await db.ref(`raffles/${raffleId}/participants/${participantId}`).update({
+        status: "approved",
+        approvedAt: Date.now()
+      });
+      showToast("Katılım onaylandı!");
     }
 
     function selectWinner(raffleId, winnerName, winnerPhone) {
@@ -263,7 +331,7 @@
 
       closeModal("participantsModal");
       const r = allRaffles[raffleId];
-      const list = r.participants ? Object.values(r.participants) : [];
+      const list = r.participants ? Object.values(r.participants).filter(p => p.status === "approved") : [];
 
       const box = document.getElementById("rouletteBox");
       const nameEl = document.getElementById("rouletteName");
@@ -277,7 +345,7 @@
 
       let ticks = 0;
       const interval = setInterval(async () => {
-        const rand = list[Math.floor(Math.random() * list.length)];
+        const rand = list[Math.floor(Math.random() * list.length)] || { name: winnerName };
         nameEl.textContent = rand.name;
         ticks++;
         if (ticks >= 18) {
