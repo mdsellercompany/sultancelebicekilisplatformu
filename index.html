@@ -30,6 +30,10 @@
           <p class="text-xs text-slate-400">Çekiliş &amp; Ödül Platformu</p>
         </div>
       </div>
+      <button onclick="openModal('statusModal')" class="px-3 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-xs sm:text-sm font-medium text-amber-400 transition flex items-center gap-2 shrink-0">
+        <i class="fa-solid fa-magnifying-glass"></i>
+        <span>Katılım Sorgula</span>
+      </button>
     </div>
   </header>
 
@@ -73,14 +77,16 @@
     Edirne Sultan Çelebi Mehmet KYK Çekiliş/Ödül Platformu &bull; Tüm veriler anlık olarak güncellenir.
   </footer>
 
-  <!-- Katılım Modalı -->
-  <div id="joinModal" class="fixed inset-0 bg-black/75 backdrop-blur-sm z-50 hidden items-center justify-center p-4">
-    <div class="glass rounded-2xl max-w-md w-full p-6 border border-slate-700 shadow-2xl">
+  <!-- Katılım Modalı (2 Adımlı: Bilgi + Ödeme/Dekont) -->
+  <div id="joinModal" class="fixed inset-0 bg-black/75 backdrop-blur-sm z-50 hidden items-center justify-center p-4 overflow-y-auto">
+    <div class="glass rounded-2xl max-w-md w-full p-6 border border-slate-700 shadow-2xl my-8">
       <div class="flex items-center justify-between mb-4">
         <h3 class="text-lg font-bold text-amber-400" id="joinModalTitle">Çekilişe Katıl</h3>
         <button onclick="closeModal('joinModal')" class="text-slate-400 hover:text-white"><i class="fa-solid fa-xmark text-xl"></i></button>
       </div>
-      <form id="joinForm" onsubmit="submitEntry(event)" class="space-y-4">
+
+      <!-- Adım 1: Bilgiler -->
+      <form id="joinStep1" onsubmit="goToPaymentStep(event)" class="space-y-4">
         <input type="hidden" id="joinRaffleId" />
         <div>
           <label class="block text-xs text-slate-300 mb-1">Adınız Soyadınız</label>
@@ -90,203 +96,3 @@
           <label class="block text-xs text-slate-300 mb-1">Telefon veya Oda Numaranız</label>
           <input type="text" id="entryPhone" required placeholder="Örn: 05551234567" class="w-full px-4 py-2.5 rounded-xl bg-slate-900 border border-slate-700 focus:border-amber-500 focus:outline-none text-sm" />
           <p class="text-[11px] text-slate-500 mt-1">Kazanan belirlendiğinde numaranız ana sayfada gizlenerek gösterilir.</p>
-        </div>
-        <button type="submit" id="joinSubmitBtn" class="w-full py-3 rounded-xl gold-gradient text-slate-950 font-bold hover:opacity-95 transition">
-          Katılımı Tamamla
-        </button>
-      </form>
-    </div>
-  </div>
-
-  <!-- Bildirim Toast -->
-  <div id="toast" class="fixed bottom-6 right-6 z-[80] hidden px-5 py-3 rounded-xl font-medium text-sm shadow-2xl transition-all"></div>
-
-  <script>
-    // ====== FIREBASE AYARLARI ======
-    const firebaseConfig = {
-      apiKey: "AIzaSyCRzh2eQg695bx-Se0Z-8JLvehOycFtyYg",
-      authDomain: "kyk-cekilis.firebaseapp.com",
-      databaseURL: "https://kyk-cekilis-default-rtdb.firebaseio.com",
-      projectId: "kyk-cekilis",
-      storageBucket: "kyk-cekilis.firebasestorage.app",
-      messagingSenderId: "531476947061",
-      appId: "1:531476947061:web:c3dc82a193f9d8dab6983c",
-      measurementId: "G-9H90VQJ43L"
-    };
-
-    firebase.initializeApp(firebaseConfig);
-    const db = firebase.database();
-    let allRaffles = {};
-
-    function showToast(msg, type = "success") {
-      const toast = document.getElementById("toast");
-      toast.textContent = msg;
-      toast.className = `fixed bottom-6 right-6 z-[80] px-5 py-3 rounded-xl font-medium text-sm shadow-2xl ${
-        type === "error" ? "bg-red-600 text-white" : "bg-emerald-600 text-white"
-      }`;
-      toast.classList.remove("hidden");
-      setTimeout(() => toast.classList.add("hidden"), 3500);
-    }
-
-    function openModal(id) { document.getElementById(id).classList.remove("hidden"); document.getElementById(id).classList.add("flex"); }
-    function closeModal(id) { document.getElementById(id).classList.add("hidden"); document.getElementById(id).classList.remove("flex"); }
-
-    function maskPhone(phone) {
-      const s = String(phone).trim();
-      if (s.length <= 4) return "****";
-      return s.slice(0, 2) + "*".repeat(Math.max(2, s.length - 4)) + s.slice(-2);
-    }
-
-    db.ref("raffles").on("value", (snapshot) => {
-      allRaffles = snapshot.val() || {};
-      renderRaffles();
-    }, (err) => {
-      console.error(err);
-      showToast("Veritabanı bağlantısında hata oluştu.", "error");
-    });
-
-    function renderRaffles() {
-      const activeContainer = document.getElementById("activeRafflesList");
-      const completedContainer = document.getElementById("completedRafflesList");
-      const activeBadge = document.getElementById("activeCountBadge");
-
-      activeContainer.innerHTML = "";
-      completedContainer.innerHTML = "";
-
-      const entries = Object.entries(allRaffles).sort((a, b) => (b[1].createdAt || 0) - (a[1].createdAt || 0));
-      let activeCount = 0;
-      let completedCount = 0;
-
-      entries.forEach(([id, r]) => {
-        const participantsCount = r.participants ? Object.keys(r.participants).length : 0;
-
-        if (r.status === "completed") {
-          completedCount++;
-          completedContainer.innerHTML += `
-            <div class="glass rounded-2xl p-6 border border-emerald-500/30 flex flex-col justify-between gap-4">
-              <div>
-                <div class="flex items-center justify-between mb-3">
-                  <span class="text-xs font-semibold px-2.5 py-1 rounded-full bg-emerald-500/15 text-emerald-400">Tamamlandı</span>
-                  <span class="text-xs text-slate-400"><i class="fa-solid fa-users mr-1"></i>${participantsCount} kişi</span>
-                </div>
-                <h3 class="text-lg font-bold text-white mb-1">${escapeHtml(r.title)}</h3>
-                <p class="text-xs text-slate-400">${escapeHtml(r.desc || "")}</p>
-              </div>
-              <div class="bg-slate-900/90 rounded-xl p-4 border border-slate-800 text-center">
-                <p class="text-[11px] uppercase tracking-wider text-emerald-400 font-semibold mb-1"><i class="fa-solid fa-crown mr-1"></i> Kazanan</p>
-                <p class="text-lg font-bold text-white">${escapeHtml(r.winner?.name || "-")}</p>
-                <p class="text-xs text-slate-400 mt-0.5">${maskPhone(r.winner?.phone || "")}</p>
-              </div>
-            </div>
-          `;
-        } else {
-          activeCount++;
-          const isExpired = new Date(r.endTime).getTime() <= Date.now();
-          activeContainer.innerHTML += `
-            <div class="glass rounded-2xl p-6 border border-slate-800 hover:border-amber-500/50 transition flex flex-col justify-between gap-5">
-              <div>
-                <div class="flex items-center justify-between mb-3">
-                  <span class="text-xs font-semibold px-2.5 py-1 rounded-full ${isExpired ? "bg-red-500/15 text-red-400" : "bg-amber-500/15 text-amber-400"}">
-                    ${isExpired ? "Katılım Sona Erdi" : "Aktif Çekiliş"}
-                  </span>
-                  <span class="text-xs text-slate-400"><i class="fa-solid fa-users mr-1"></i>${participantsCount} katılımcı</span>
-                </div>
-                <h3 class="text-xl font-bold text-white mb-2">${escapeHtml(r.title)}</h3>
-                <p class="text-sm text-slate-400">${escapeHtml(r.desc || "Katılmak için hemen aşağıdaki butona tıkla!")}</p>
-              </div>
-              <div class="space-y-3">
-                <div class="bg-slate-900/80 rounded-xl px-4 py-2.5 flex items-center justify-between text-xs border border-slate-800">
-                  <span class="text-slate-400"><i class="fa-regular fa-clock mr-1"></i>Kalan Süre:</span>
-                  <span class="font-mono font-bold text-amber-400 countdown" data-end="${r.endTime}">--:--:--</span>
-                </div>
-                ${
-                  isExpired
-                    ? `<button disabled class="w-full py-3 rounded-xl bg-slate-800 text-slate-500 font-bold text-sm cursor-not-allowed">Kura Bekleniyor</button>`
-                    : `<button onclick="openJoinModal('${id}', '${escapeJs(r.title)}')" class="w-full py-3 rounded-xl gold-gradient text-slate-950 font-bold text-sm hover:opacity-95 transition shadow-lg shadow-amber-500/15">Çekilişe Katıl</button>`
-                }
-              </div>
-            </div>
-          `;
-        }
-      });
-
-      activeBadge.textContent = `${activeCount} Aktif`;
-      if (activeCount === 0) {
-        activeContainer.innerHTML = `<div class="col-span-full text-center py-12 text-slate-500 glass rounded-2xl">Şu an aktif çekiliş bulunmuyor.</div>`;
-      }
-      if (completedCount === 0) {
-        completedContainer.innerHTML = `<div class="col-span-full text-center py-8 text-slate-500 glass rounded-2xl">Henüz tamamlanan çekiliş bulunmuyor.</div>`;
-      }
-      updateCountdowns();
-    }
-
-    function updateCountdowns() {
-      document.querySelectorAll(".countdown").forEach(el => {
-        const end = new Date(el.dataset.end).getTime();
-        const diff = end - Date.now();
-        if (diff <= 0) {
-          el.textContent = "Süre Doldu";
-          return;
-        }
-        const d = Math.floor(diff / (1000 * 60 * 60 * 24));
-        const h = Math.floor((diff / (1000 * 60 * 60)) % 24);
-        const m = Math.floor((diff / (1000 * 60)) % 60);
-        const s = Math.floor((diff / 1000) % 60);
-        el.textContent = `${d > 0 ? d + "g " : ""}${String(h).padStart(2,"0")}:${String(m).padStart(2,"0")}:${String(s).padStart(2,"0")}`;
-      });
-    }
-    setInterval(updateCountdowns, 1000);
-
-    function openJoinModal(id, title) {
-      document.getElementById("joinRaffleId").value = id;
-      document.getElementById("joinModalTitle").textContent = title;
-      document.getElementById("joinForm").reset();
-      openModal("joinModal");
-    }
-
-    async function submitEntry(e) {
-      e.preventDefault();
-      const id = document.getElementById("joinRaffleId").value;
-      const name = document.getElementById("entryName").value.trim();
-      const phone = document.getElementById("entryPhone").value.trim().replace(/\s+/g, "");
-      const btn = document.getElementById("joinSubmitBtn");
-
-      const raffle = allRaffles[id];
-      if (!raffle || raffle.status === "completed") {
-        showToast("Bu çekiliş sona ermiştir.", "error");
-        return;
-      }
-
-      const existing = raffle.participants ? Object.values(raffle.participants) : [];
-      if (existing.some(p => String(p.phone).replace(/\s+/g, "") === phone)) {
-        showToast("Bu numara ile zaten kayıt oldunuz!", "error");
-        return;
-      }
-
-      btn.disabled = true;
-      btn.textContent = "Kaydediliyor...";
-      try {
-        await db.ref(`raffles/${id}/participants`).push({
-          name,
-          phone,
-          joinedAt: Date.now()
-        });
-        closeModal("joinModal");
-        showToast("Çekilişe başarıyla katıldınız! Bol şans.");
-      } catch (err) {
-        showToast("Kayıt sırasında hata oluştu.", "error");
-      } finally {
-        btn.disabled = false;
-        btn.textContent = "Katılımı Tamamla";
-      }
-    }
-
-    function escapeHtml(str) {
-      return String(str).replace(/[&<>"']/g, m => ({ "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;" }[m]));
-    }
-    function escapeJs(str) {
-      return String(str).replace(/['"\\]/g, "\\$&");
-    }
-  </script>
-</body>
-</html>
