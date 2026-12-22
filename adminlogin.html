@@ -116,13 +116,11 @@
     const db = firebase.database();
 
     // Şifre düz metin değil, SHA-256 hash olarak saklanır.
-    // Varsayılan şifre: "admin123"
-    const ADMIN_PASSWORD_HASH = "240be518fabd2724ddb6f04eeb1da5967448d7e831c08c8fa822809f74c720a9";
+    const ADMIN_PASSWORD_HASH = "12565f3c64fc2741a1cadcebdaa348f660eb0a8de519b8dbc9decb5781c93ca5";
 
     let isAdmin = sessionStorage.getItem("kyk_admin_hash") === ADMIN_PASSWORD_HASH;
     let allRaffles = {};
 
-    // Metni SHA-256 ile özetleyen fonksiyon
     async function sha256(text) {
       const encoder = new TextEncoder();
       const data = encoder.encode(text);
