@@ -96,3 +96,385 @@
           <label class="block text-xs text-slate-300 mb-1">Telefon veya Oda Numaranız</label>
           <input type="text" id="entryPhone" required placeholder="Örn: 05551234567" class="w-full px-4 py-2.5 rounded-xl bg-slate-900 border border-slate-700 focus:border-amber-500 focus:outline-none text-sm" />
           <p class="text-[11px] text-slate-500 mt-1">Kazanan belirlendiğinde numaranız ana sayfada gizlenerek gösterilir.</p>
+        </div>
+        <button type="submit" id="step1Btn" class="w-full py-3 rounded-xl gold-gradient text-slate-950 font-bold hover:opacity-95 transition">
+          Devam Et
+        </button>
+      </form>
+
+      <!-- Adım 2: Ödeme & Dekont Yükleme -->
+      <form id="joinStep2" onsubmit="submitEntryWithReceipt(event)" class="space-y-4 hidden">
+        <div class="bg-slate-900/90 border border-amber-500/30 rounded-xl p-4 space-y-2.5">
+          <div class="flex items-center justify-between">
+            <span class="text-xs text-slate-400">Ödenecek Tutar:</span>
+            <span class="text-lg font-extrabold text-amber-400" id="payFeeText">0 TL</span>
+          </div>
+          <div class="border-t border-slate-800 pt-2">
+            <span class="block text-[11px] text-slate-400">Alıcı Adı Soyadı:</span>
+            <span class="text-sm font-semibold text-white" id="payReceiverText">-</span>
+          </div>
+          <div>
+            <span class="block text-[11px] text-slate-400 mb-1">IBAN Numarası:</span>
+            <div class="flex items-center gap-2 bg-slate-950 border border-slate-800 rounded-lg px-3 py-2">
+              <span class="text-xs font-mono text-amber-300 break-all flex-1" id="payIbanText">-</span>
+              <button type="button" onclick="copyIban()" class="shrink-0 text-xs px-2 py-1 rounded bg-slate-800 hover:bg-slate-700 text-white" title="Kopyala">
+                <i class="fa-regular fa-copy"></i>
+              </button>
+            </div>
+          </div>
+          <p class="text-[11px] text-slate-400 leading-relaxed">
+            <i class="fa-solid fa-circle-info text-amber-400 mr-1"></i>Ödemeyi yaptıktan sonra aşağıdan dekontunuzu (Resim veya PDF) yükleyin. Admin kontrolünden sonra katılımınız onaylanacaktır.
+          </p>
+        </div>
+
+        <div>
+          <label class="block text-xs text-slate-300 mb-1.5">Dekont Yükle (JPG, PNG veya PDF)</label>
+          <input type="file" id="receiptFile" accept="image/*,.pdf" required class="w-full text-xs text-slate-300 file:mr-3 file:py-2 file:px-4 file:rounded-lg file:border-0 file:text-xs file:font-semibold file:bg-amber-500 file:text-slate-950 hover:file:bg-amber-400 bg-slate-900 border border-slate-700 rounded-xl cursor-pointer" />
+          <p class="text-[10px] text-slate-500 mt-1">PDF için maksimum 2 MB önerilir. Resimler otomatik sıkıştırılır.</p>
+        </div>
+
+        <div class="flex gap-2">
+          <button type="button" onclick="backToStep1()" class="w-1/3 py-3 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 font-semibold text-sm">Geri</button>
+          <button type="submit" id="joinSubmitBtn" class="w-2/3 py-3 rounded-xl gold-gradient text-slate-950 font-bold text-sm hover:opacity-95 transition">
+            Dekontu Gönder
+          </button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Katılım Durumu Sorgulama Modalı -->
+  <div id="statusModal" class="fixed inset-0 bg-black/75 backdrop-blur-sm z-50 hidden items-center justify-center p-4">
+    <div class="glass rounded-2xl max-w-md w-full p-6 border border-slate-700 shadow-2xl">
+      <div class="flex items-center justify-between mb-4">
+        <h3 class="text-lg font-bold text-amber-400"><i class="fa-solid fa-magnifying-glass mr-2"></i>Katılım Durumu Sorgula</h3>
+        <button onclick="closeModal('statusModal')" class="text-slate-400 hover:text-white"><i class="fa-solid fa-xmark text-xl"></i></button>
+      </div>
+      <form onsubmit="checkStatus(event)" class="flex gap-2 mb-4">
+        <input type="text" id="statusPhoneInput" required placeholder="Telefon / Oda Numaranız" class="flex-1 px-4 py-2.5 rounded-xl bg-slate-900 border border-slate-700 focus:border-amber-500 focus:outline-none text-sm" />
+        <button type="submit" class="px-4 py-2.5 rounded-xl gold-gradient text-slate-950 font-bold text-sm shrink-0">Sorgula</button>
+      </form>
+      <div id="statusResults" class="space-y-2 max-h-60 overflow-y-auto text-sm"></div>
+    </div>
+  </div>
+
+  <!-- Bildirim Toast -->
+  <div id="toast" class="fixed bottom-6 right-6 z-[80] hidden px-5 py-3 rounded-xl font-medium text-sm shadow-2xl transition-all"></div>
+
+  <script>
+    // ====== FIREBASE AYARLARI ======
+    const firebaseConfig = {
+      apiKey: "AIzaSyCRzh2eQg695bx-Se0Z-8JLvehOycFtyYg",
+      authDomain: "kyk-cekilis.firebaseapp.com",
+      databaseURL: "https://kyk-cekilis-default-rtdb.firebaseio.com",
+      projectId: "kyk-cekilis",
+      storageBucket: "kyk-cekilis.firebasestorage.app",
+      messagingSenderId: "531476947061",
+      appId: "1:531476947061:web:c3dc82a193f9d8dab6983c",
+      measurementId: "G-9H90VQJ43L"
+    };
+
+    firebase.initializeApp(firebaseConfig);
+    const db = firebase.database();
+    let allRaffles = {};
+
+    function showToast(msg, type = "success") {
+      const toast = document.getElementById("toast");
+      toast.textContent = msg;
+      toast.className = `fixed bottom-6 right-6 z-[80] px-5 py-3 rounded-xl font-medium text-sm shadow-2xl ${
+        type === "error" ? "bg-red-600 text-white" : "bg-emerald-600 text-white"
+      }`;
+      toast.classList.remove("hidden");
+      setTimeout(() => toast.classList.add("hidden"), 4000);
+    }
+
+    function openModal(id) { document.getElementById(id).classList.remove("hidden"); document.getElementById(id).classList.add("flex"); }
+    function closeModal(id) { document.getElementById(id).classList.add("hidden"); document.getElementById(id).classList.remove("flex"); }
+
+    function maskPhone(phone) {
+      const s = String(phone).trim();
+      if (s.length <= 4) return "****";
+      return s.slice(0, 2) + "*".repeat(Math.max(2, s.length - 4)) + s.slice(-2);
+    }
+
+    db.ref("raffles").on("value", (snapshot) => {
+      allRaffles = snapshot.val() || {};
+      renderRaffles();
+    }, (err) => {
+      console.error(err);
+      showToast("Veritabanı bağlantısında hata oluştu.", "error");
+    });
+
+    function renderRaffles() {
+      const activeContainer = document.getElementById("activeRafflesList");
+      const completedContainer = document.getElementById("completedRafflesList");
+      const activeBadge = document.getElementById("activeCountBadge");
+
+      activeContainer.innerHTML = "";
+      completedContainer.innerHTML = "";
+
+      const entries = Object.entries(allRaffles).sort((a, b) => (b[1].createdAt || 0) - (a[1].createdAt || 0));
+      let activeCount = 0;
+      let completedCount = 0;
+
+      entries.forEach(([id, r]) => {
+        const participantsCount = r.participants ? Object.keys(r.participants).length : 0;
+        const fee = Number(r.fee || 0);
+
+        if (r.status === "completed") {
+          completedCount++;
+          completedContainer.innerHTML += `
+            <div class="glass rounded-2xl p-6 border border-emerald-500/30 flex flex-col justify-between gap-4">
+              <div>
+                <div class="flex items-center justify-between mb-3">
+                  <span class="text-xs font-semibold px-2.5 py-1 rounded-full bg-emerald-500/15 text-emerald-400">Tamamlandı</span>
+                  <span class="text-xs text-slate-400"><i class="fa-solid fa-users mr-1"></i>${participantsCount} kişi</span>
+                </div>
+                <h3 class="text-lg font-bold text-white mb-1">${escapeHtml(r.title)}</h3>
+                <p class="text-xs text-slate-400">${escapeHtml(r.desc || "")}</p>
+              </div>
+              <div class="bg-slate-900/90 rounded-xl p-4 border border-slate-800 text-center">
+                <p class="text-[11px] uppercase tracking-wider text-emerald-400 font-semibold mb-1"><i class="fa-solid fa-crown mr-1"></i> Kazanan</p>
+                <p class="text-lg font-bold text-white">${escapeHtml(r.winner?.name || "-")}</p>
+                <p class="text-xs text-slate-400 mt-0.5">${maskPhone(r.winner?.phone || "")}</p>
+              </div>
+            </div>
+          `;
+        } else {
+          activeCount++;
+          const isExpired = new Date(r.endTime).getTime() <= Date.now();
+          activeContainer.innerHTML += `
+            <div class="glass rounded-2xl p-6 border border-slate-800 hover:border-amber-500/50 transition flex flex-col justify-between gap-5">
+              <div>
+                <div class="flex items-center justify-between mb-3">
+                  <span class="text-xs font-semibold px-2.5 py-1 rounded-full ${isExpired ? "bg-red-500/15 text-red-400" : "bg-amber-500/15 text-amber-400"}">
+                    ${isExpired ? "Katılım Sona Erdi" : "Aktif Çekiliş"}
+                  </span>
+                  <span class="text-xs font-bold px-2.5 py-1 rounded-full bg-emerald-500/15 text-emerald-400">
+                    ${fee > 0 ? fee + " TL" : "Ücretsiz"}
+                  </span>
+                </div>
+                <h3 class="text-xl font-bold text-white mb-2">${escapeHtml(r.title)}</h3>
+                <p class="text-sm text-slate-400">${escapeHtml(r.desc || "Katılmak için hemen aşağıdaki butona tıkla!")}</p>
+                <p class="text-xs text-slate-500 mt-3"><i class="fa-solid fa-users mr-1"></i>${participantsCount} katılımcı</p>
+              </div>
+              <div class="space-y-3">
+                <div class="bg-slate-900/80 rounded-xl px-4 py-2.5 flex items-center justify-between text-xs border border-slate-800">
+                  <span class="text-slate-400"><i class="fa-regular fa-clock mr-1"></i>Kalan Süre:</span>
+                  <span class="font-mono font-bold text-amber-400 countdown" data-end="${r.endTime}">--:--:--</span>
+                </div>
+                ${
+                  isExpired
+                    ? `<button disabled class="w-full py-3 rounded-xl bg-slate-800 text-slate-500 font-bold text-sm cursor-not-allowed">Kura Bekleniyor</button>`
+                    : `<button onclick="openJoinModal('${id}', '${escapeJs(r.title)}')" class="w-full py-3 rounded-xl gold-gradient text-slate-950 font-bold text-sm hover:opacity-95 transition shadow-lg shadow-amber-500/15">Çekilişe Katıl</button>`
+                }
+              </div>
+            </div>
+          `;
+        }
+      });
+
+      activeBadge.textContent = `${activeCount} Aktif`;
+      if (activeCount === 0) {
+        activeContainer.innerHTML = `<div class="col-span-full text-center py-12 text-slate-500 glass rounded-2xl">Şu an aktif çekiliş bulunmuyor.</div>`;
+      }
+      if (completedCount === 0) {
+        completedContainer.innerHTML = `<div class="col-span-full text-center py-8 text-slate-500 glass rounded-2xl">Henüz tamamlanan çekiliş bulunmuyor.</div>`;
+      }
+      updateCountdowns();
+    }
+
+    function updateCountdowns() {
+      document.querySelectorAll(".countdown").forEach(el => {
+        const end = new Date(el.dataset.end).getTime();
+        const diff = end - Date.now();
+        if (diff <= 0) {
+          el.textContent = "Süre Doldu";
+          return;
+        }
+        const d = Math.floor(diff / (1000 * 60 * 60 * 24));
+        const h = Math.floor((diff / (1000 * 60 * 60)) % 24);
+        const m = Math.floor((diff / (1000 * 60)) % 60);
+        const s = Math.floor((diff / 1000) % 60);
+        el.textContent = `${d > 0 ? d + "g " : ""}${String(h).padStart(2,"0")}:${String(m).padStart(2,"0")}:${String(s).padStart(2,"0")}`;
+      });
+    }
+    setInterval(updateCountdowns, 1000);
+
+    function openJoinModal(id, title) {
+      const r = allRaffles[id];
+      const fee = Number(r?.fee || 0);
+      document.getElementById("joinRaffleId").value = id;
+      document.getElementById("joinModalTitle").textContent = title;
+      document.getElementById("joinStep1").reset();
+      document.getElementById("joinStep2").reset();
+      document.getElementById("joinStep1").classList.remove("hidden");
+      document.getElementById("joinStep2").classList.add("hidden");
+      document.getElementById("step1Btn").textContent = fee > 0 ? "Ödeme Adımına Geç" : "Katılımı Tamamla";
+      openModal("joinModal");
+    }
+
+    function backToStep1() {
+      document.getElementById("joinStep2").classList.add("hidden");
+      document.getElementById("joinStep1").classList.remove("hidden");
+    }
+
+    async function goToPaymentStep(e) {
+      e.preventDefault();
+      const id = document.getElementById("joinRaffleId").value;
+      const name = document.getElementById("entryName").value.trim();
+      const phone = document.getElementById("entryPhone").value.trim().replace(/\s+/g, "");
+      const raffle = allRaffles[id];
+
+      if (!raffle || raffle.status === "completed") {
+        showToast("Bu çekiliş sona ermiştir.", "error");
+        return;
+      }
+
+      const existing = raffle.participants ? Object.values(raffle.participants) : [];
+      if (existing.some(p => String(p.phone).replace(/\s+/g, "") === phone)) {
+        showToast("Bu numara ile zaten kayıt oldunuz!", "error");
+        return;
+      }
+
+      const fee = Number(raffle.fee || 0);
+      if (fee <= 0) {
+        await db.ref(`raffles/${id}/participants`).push({
+          name,
+          phone,
+          status: "approved",
+          joinedAt: Date.now()
+        });
+        closeModal("joinModal");
+        showToast("Çekilişe başarıyla katıldınız!");
+        return;
+      }
+
+      document.getElementById("payFeeText").textContent = `${fee} TL`;
+      document.getElementById("payIbanText").textContent = raffle.iban || "Belirtilmemiş";
+      document.getElementById("payReceiverText").textContent = raffle.receiver || "Admin";
+      document.getElementById("joinStep1").classList.add("hidden");
+      document.getElementById("joinStep2").classList.remove("hidden");
+    }
+
+    function copyIban() {
+      const text = document.getElementById("payIbanText").textContent;
+      navigator.clipboard.writeText(text).then(() => showToast("IBAN kopyalandı!"));
+    }
+
+    function processReceiptFile(file) {
+      return new Promise((resolve, reject) => {
+        if (file.type === "application/pdf") {
+          if (file.size > 2.5 * 1024 * 1024) {
+            return reject(new Error("PDF dosyası çok büyük (en fazla 2.5 MB)."));
+          }
+          const reader = new FileReader();
+          reader.onload = () => resolve({ data: reader.result, type: "pdf", name: file.name });
+          reader.onerror = () => reject(new Error("Dosya okunamadı."));
+          reader.readAsDataURL(file);
+        } else if (file.type.startsWith("image/")) {
+          const reader = new FileReader();
+          reader.onload = (ev) => {
+            const img = new Image();
+            img.onload = () => {
+              const canvas = document.createElement("canvas");
+              const maxW = 900;
+              let w = img.width, h = img.height;
+              if (w > maxW) { h = Math.round((h * maxW) / w); w = maxW; }
+              canvas.width = w; canvas.height = h;
+              const ctx = canvas.getContext("2d");
+              ctx.drawImage(img, 0, 0, w, h);
+              const compressed = canvas.toDataURL("image/jpeg", 0.72);
+              resolve({ data: compressed, type: "image", name: file.name });
+            };
+            img.onerror = () => reject(new Error("Resim işlenemedi."));
+            img.src = ev.target.result;
+          };
+          reader.onerror = () => reject(new Error("Resim okunamadı."));
+          reader.readAsDataURL(file);
+        } else {
+          reject(new Error("Lütfen sadece resim (JPG/PNG) veya PDF yükleyin."));
+        }
+      });
+    }
+
+    async function submitEntryWithReceipt(e) {
+      e.preventDefault();
+      const id = document.getElementById("joinRaffleId").value;
+      const name = document.getElementById("entryName").value.trim();
+      const phone = document.getElementById("entryPhone").value.trim().replace(/\s+/g, "");
+      const fileInput = document.getElementById("receiptFile");
+      const btn = document.getElementById("joinSubmitBtn");
+
+      if (!fileInput.files.length) {
+        showToast("Lütfen dekont dosyası seçin.", "error");
+        return;
+      }
+
+      btn.disabled = true;
+      btn.textContent = "Gönderiliyor...";
+      try {
+        const receipt = await processReceiptFile(fileInput.files[0]);
+        await db.ref(`raffles/${id}/participants`).push({
+          name,
+          phone,
+          status: "pending",
+          receiptData: receipt.data,
+          receiptType: receipt.type,
+          receiptName: receipt.name,
+          joinedAt: Date.now()
+        });
+        closeModal("joinModal");
+        showToast("Dekontunuz gönderildi! Katılım onayı bekleniyor.");
+      } catch (err) {
+        showToast(err.message || "Kayıt sırasında hata oluştu.", "error");
+      } finally {
+        btn.disabled = false;
+        btn.textContent = "Dekontu Gönder";
+      }
+    }
+
+    function checkStatus(e) {
+      e.preventDefault();
+      const phone = document.getElementById("statusPhoneInput").value.trim().replace(/\s+/g, "");
+      const container = document.getElementById("statusResults");
+      container.innerHTML = "";
+      let found = 0;
+
+      Object.entries(allRaffles).forEach(([id, r]) => {
+        if (!r.participants) return;
+        Object.values(r.participants).forEach(p => {
+          if (String(p.phone).replace(/\s+/g, "") === phone) {
+            found++;
+            const isApproved = p.status === "approved";
+            container.innerHTML += `
+              <div class="bg-slate-900 border border-slate-800 rounded-xl p-3 flex items-center justify-between gap-2">
+                <div>
+                  <p class="font-bold text-white text-xs">${escapeHtml(r.title)}</p>
+                  <p class="text-[11px] text-slate-400">${escapeHtml(p.name)}</p>
+                </div>
+                <span class="text-[11px] font-bold px-2.5 py-1 rounded-full shrink-0 ${
+                  isApproved ? "bg-emerald-500/20 text-emerald-400" : "bg-amber-500/20 text-amber-400"
+                }">
+                  ${isApproved ? "Katılım Onaylandı" : "Onay Bekleniyor"}
+                </span>
+              </div>
+            `;
+          }
+        });
+      });
+
+      if (found === 0) {
+        container.innerHTML = `<p class="text-center text-slate-500 text-xs py-4">Bu numaraya ait katılım bulunamadı.</p>`;
+      }
+    }
+
+    function escapeHtml(str) {
+      return String(str).replace(/[&<>"']/g, m => ({ "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;" }[m]));
+    }
+    function escapeJs(str) {
+      return String(str).replace(/['"\\]/g, "\\$&");
+    }
+  </script>
+</body>
+</html>
